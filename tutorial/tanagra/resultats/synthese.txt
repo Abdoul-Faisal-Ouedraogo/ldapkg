@@ -1,0 +1,138 @@
+LINEAR DISCRIMINANT ANALYSIS - SUMMARY
+Observations: 52 | Classes: 3 | Variables: 8 (8 encoded columns)
+
+Classes
+-------
+  class count  prior
+ KIRSCH    17 0.3269
+  MIRAB    15 0.2885
+  POIRE    20 0.3846
+
+Global test of class separation (Wilks' lambda, Rao's F)
+--------------------------------------------------------
+Lambda = 0.06671 | F(16, 84) = 15.08 | p-value <1e-16
+
+Classification functions (score_k = intercept_k + sum_j coef_jk * x_j)
+----------------------------------------------------------------------
+            KIRSCH    MIRAB    POIRE
+MEOH        0.0034   0.0290   0.0334
+ACET        0.0064   0.0164   0.0075
+BU1        -0.0637   0.4054   0.3180
+BU2        -0.0009   0.0714   0.1150
+ISOP        0.0231   0.0298  -0.0085
+MEPR        0.0375  -0.1289   0.0618
+PRO1        0.0020  -0.0054  -0.0083
+ACAL        0.0662  -0.2264  -0.1303
+(Constant) -5.0165 -18.8407 -24.7649
+
+Variable importance (partial Wilks' lambda given the other variables)
+---------------------------------------------------------------------
+ variable n_columns partial_wilks      F df1 df2  p_value tolerance
+     MEOH         1        0.5655 16.136   2  42 6.32e-06    0.4826
+     ACET         1        0.8997  2.342   2  42 0.108572    0.7010
+      BU1         1        0.7925  5.499   2  42 0.007563    0.8241
+      BU2         1        0.6971  9.123   2  42 0.000513    0.2995
+     ISOP         1        0.9226  1.762   2  42 0.184196    0.2703
+     MEPR         1        0.7599  6.637   2  42 0.003128    0.2518
+     PRO1         1        0.7220  8.084   2  42 0.001071    0.3143
+     ACAL         1        0.8792  2.887   2  42 0.066885    0.5758
+
+Canonical discriminant axes
+---------------------------
+ axis eigenvalue pct_variance cum_pct canonical_cor
+  LD1     7.3868       90.369   90.37        0.9385
+  LD2     0.7873        9.631  100.00        0.6637
+
+Resubstitution confusion matrix (observed in rows)
+--------------------------------------------------
+        Predicted
+Observed KIRSCH MIRAB POIRE
+  KIRSCH     17     0     0
+  MIRAB       0    14     1
+  POIRE       0     2    18
+Accuracy: 0.9423 | Error rate: 0.0577
+  class  n recall precision     f1
+ KIRSCH 17 1.0000    1.0000 1.0000
+  MIRAB 15 0.9333    0.8750 0.9032
+  POIRE 20 0.9000    0.9474 0.9231
+
+5-fold cross-validation
+-----------------------
+        Predicted
+Observed KIRSCH MIRAB POIRE
+  KIRSCH     17     0     0
+  MIRAB       0    13     2
+  POIRE       0     3    17
+CV accuracy: 0.9038 | CV error rate: 0.0962
+Classified: 52 / 52 | Coverage: 100.00% | Unclassified: 0
+LINEAR DISCRIMINANT ANALYSIS - SUMMARY
+Observations: 52 | Classes: 3 | Variables: 3 (3 encoded columns)
+
+Classes
+-------
+  class count  prior
+ KIRSCH    17 0.3269
+  MIRAB    15 0.2885
+  POIRE    20 0.3846
+
+Global test of class separation (Wilks' lambda, Rao's F)
+--------------------------------------------------------
+Lambda = 0.1478 | F(6, 94) = 25.09 | p-value <1e-16
+
+Classification functions (score_k = intercept_k + sum_j coef_jk * x_j)
+----------------------------------------------------------------------
+            KIRSCH    MIRAB    POIRE
+MEOH        0.0069   0.0213   0.0226
+BU1        -0.0766   0.4010   0.3735
+MEPR        0.0867  -0.0325   0.0467
+(Constant) -3.6107 -14.7754 -18.3711
+
+Variable importance (partial Wilks' lambda given the other variables)
+---------------------------------------------------------------------
+ variable n_columns partial_wilks      F df1 df2  p_value tolerance
+     MEOH         1        0.6701 11.569   2  47 8.21e-05    0.7947
+      BU1         1        0.6681 11.677   2  47 7.64e-05    0.9188
+     MEPR         1        0.7675  7.118   2  47  0.00199    0.8011
+
+Canonical discriminant axes
+---------------------------
+ axis eigenvalue pct_variance cum_pct canonical_cor
+  LD1     4.2165       93.417   93.42        0.8991
+  LD2     0.2971        6.583  100.00        0.4786
+
+Resubstitution confusion matrix (observed in rows)
+--------------------------------------------------
+        Predicted
+Observed KIRSCH MIRAB POIRE
+  KIRSCH     17     0     0
+  MIRAB       0    12     3
+  POIRE       0     4    16
+Accuracy: 0.8654 | Error rate: 0.1346
+  class  n recall precision     f1
+ KIRSCH 17    1.0    1.0000 1.0000
+  MIRAB 15    0.8    0.7500 0.7742
+  POIRE 20    0.8    0.8421 0.8205
+
+5-fold cross-validation
+-----------------------
+        Predicted
+Observed KIRSCH MIRAB POIRE
+  KIRSCH     17     0     0
+  MIRAB       0     7     8
+  POIRE       1     6    13
+CV accuracy: 0.7115 | CV error rate: 0.2885
+Classified: 52 / 52 | Coverage: 100.00% | Unclassified: 0
+
+Variable selection (forward)
+----------------------------
+ step action variable      F   p_value  wilks elapsed
+    1  enter     MEOH 62.186 3.588e-14 0.2826    0.00
+    2  enter      BU1 11.228 9.993e-05 0.1925    0.11
+    3  enter     MEPR  7.118 1.994e-03 0.1478    0.12
+Selection time: 0.1400 seconds | No candidate meets alpha_enter.
+        modele nb_variables_modele_final accuracy_apprentissage
+1      complet                         8              0.9423077
+2 forward_0.01                         3              0.8653846
+  accuracy_cv_5_plis n_cv taux_erreur_cv
+1          0.9038462   52     0.09615385
+2          0.7115385   52     0.28846154

@@ -1,0 +1,755 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,graphicx}
+\usepackage{enumitem,xcolor,listings,fancyhdr}
+\usepackage{hyperref}
+\lstloadlanguages{R}
+\definecolor{navy}{HTML}{234F68}
+\definecolor{pale}{HTML}{F1F5F7}
+\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=navy,citecolor=navy,
+  pdftitle={ldapkg : analyse discriminante prédictive},
+  pdfauthor={Abdoul-Faisal Ouedraogo}}
+\urlstyle{same}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.13}
+\setlist[itemize]{nosep,leftmargin=1.4em}
+\setcounter{tocdepth}{1}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{{\ttfamily\small #1}}
+\newcommand{\source}[1]{{\footnotesize\textit{Source : #1.}}}
+\newcommand{\page}{\clearpage}
+\lstdefinestyle{pseudo}{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{pale},
+  frame=single,rulecolor=\color{navy!35},columns=fullflexible,keepspaces=true,
+  showstringspaces=false,breaklines=true,aboveskip=6pt,belowskip=6pt,
+  xleftmargin=5pt,xrightmargin=5pt,framexleftmargin=4pt,framexrightmargin=4pt}
+\lstdefinestyle{rcode}{style=pseudo,language=R,keywordstyle=\color{navy},
+  commentstyle=\color{gray},stringstyle=\color{navy}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{navy}\textbf{ldapkg} \textbar{} Analyse discriminante prédictive}
+\fancyhead[R]{\small M2 SISE -- 2026--2027}
+\fancyfoot[C]{\small\thepage}
+\setlength{\headheight}{14pt}
+
+\begin{document}
+\thispagestyle{empty}
+\begin{center}
+{\small UNIVERSITÉ LUMIÈRE LYON 2 \quad -- \quad MASTER SISE}\par
+\vspace{0.45cm}
+{\Huge\bfseries\color{navy} Analyse discriminante\\[4pt] prédictive}\par
+\vspace{0.35cm}
+{\Large Conception et implémentation du package R \code{ldapkg}}\par
+\vspace{0.6cm}
+{\large Abdoul-Faisal OUEDRAOGO}\par
+{\large Berthol Ivan NGUEFACK NGUEGANG}\par
+{\large Aymane SARSRI}\par
+Programmation R -- Année universitaire 2026--2027\par
+Version étudiée : \textbf{0.2.0} \quad -- \quad Rapport du 28 novembre 2026
+\end{center}
+\vspace{0.4cm}
+\textbf{Présentation.} \code{ldapkg} apprend un modèle discriminant linéaire,
+sélectionne éventuellement ses variables et classe de nouveaux individus.
+Le calcul est organisé autour d'une classe R6 et d'une application Shiny.
+Le rapport explicite les formules, leur traduction algorithmique et les objets
+produits, puis confronte les résultats aux exemples de l'enseignant.
+
+\textbf{Résultat principal.} Sur les 52 eaux-de-vie du support, la sélection
+forward à 1\,\% retrouve \{MEOH, BU1, MEPR\}. Elle simplifie le modèle,
+mais son exactitude en validation croisée est inférieure à celle du modèle
+complet. La séparation statistique et la qualité prédictive sont donc
+présentées comme deux informations complémentaires.
+
+\vspace{0.15cm}
+{\small\setlength{\parskip}{0pt}\tableofcontents}
+\vfill
+{\footnotesize Le corps du rapport compte \pageref{fin-corps} pages, couverture
+comprise ; la bibliographie est présentée séparément. Les tableaux et figures
+sont recalculables avec \code{report/compute\_results.R}.}
+
+\page
+\section{Objectif, interface et architecture}
+L'objectif est de prédire une cible catégorielle à partir d'un tableau
+d'explicatives et de rendre le modèle interprétable. L'analyse discriminante
+linéaire (ADL, ou LDA) suppose des distributions conditionnelles gaussiennes
+avec une covariance commune aux classes. Les variables illustratives servent
+à décrire les résultats ; elles ne participent pas à l'apprentissage.
+
+\textbf{Interface publique.} La classe \code{LDAClassifier} utilise R6
+\cite{r6} et le schéma constructeur--apprentissage--prédiction. Le constructeur
+fixe les a priori (empiriques, égaux ou vecteur nommé), la sélection
+(\code{none}, \code{forward}, \code{backward}, \code{stepwise}), les seuils
+\code{alpha\_enter}/\code{alpha\_stay}, le traitement des valeurs manquantes
+(\code{omit}/\code{fail}) et l'affichage \code{verbose}.
+\begin{lstlisting}[style=rcode]
+library(ldapkg)
+D <- ldapkg_example("eaux_de_vie")
+X <- D[, setdiff(names(D), "TYPE"), drop = FALSE]
+m <- LDAClassifier$new(selection = "forward", alpha_enter = 0.01)
+m$fit(X, D$TYPE)
+m$print(); m$summary()
+classes <- m$predict(X)
+probabilites <- m$predict_proba(X)
+\end{lstlisting}
+\code{fit(X,y)} attend un \code{data.frame} et une cible \code{factor}.
+\code{print()} fournit une synthèse ; \code{summary()} détaille les paramètres,
+tests et performances. \code{transform()} projette sur les axes ;
+\code{plot()} représente les axes, l'importance ou la confusion ; \code{cv()}
+réalise une validation croisée. \code{class\_metrics()} et
+\code{describe\_inputs()} exposent les métriques et le schéma de saisie.
+Des méthodes S3 permettent aussi \code{predict(m,X)}, \code{summary(m)} et
+\code{plot(m)}.
+
+\textbf{Découpage du programme.} Les fichiers ci-dessous se trouvent dans
+\code{R/}, sauf l'interface graphique. Les fonctions commençant par un point
+sont des auxiliaires internes, appelés par la classe.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
+\textbf{Module} & \textbf{Rôle et fonctions principales}\\\midrule
+\code{preprocess.R} & \code{.build\_spec}, \code{.encode\_matrix} : schéma des entrées et indicatrices.\\
+\code{core.R} & \code{.suff\_stats}, \code{.rao\_F} et noyau ADL : matrices, classement, tests et axes.\\
+\code{selection.R} & \code{.select\_variables}, \code{.selection\_candidates} : parcours des modèles candidats.\\
+\code{selection\_trace.R} & Historique, table de toutes les candidates, temps et affichage des étapes.\\
+\code{LDAClassifier.R} & État R6, orchestration de \code{fit}, prédiction, graphiques et validation croisée.\\
+\code{methods.R} & Adaptateurs S3 pour \code{predict}, \code{summary}, \code{plot}.\\
+\code{examples.R}, \code{run\_app.R} & \code{ldapkg\_example()} et \code{run\_app()}.\\
+\code{inst/shiny/ldaapp/app.R} & Import, configuration, visualisation et déploiement interactifs.\\
+\bottomrule\end{tabularx}\end{center}
+Le noyau dépend de R6 et des bibliothèques standards de R. Shiny, DT et
+readxl sont optionnels ; MASS sert de référence de validation, sans calculer
+les modèles du package. Les données d'exemple sont dans \code{inst/extdata/},
+les aides dans \code{man/} et les tests dans \code{tests/testthat/}.
+
+\page
+\section{Préparation et statistiques suffisantes}
+\textbf{Notations.} Après préparation, $n$ désigne le nombre d'observations
+utilisées, $K\geq2$ le nombre de classes, $d$ le nombre de variables
+initiales retenues et $p$ le nombre de colonnes numériques encodées retenues.
+Une variable factorielle à $L$ modalités produit normalement $L-1$
+indicatrices ; elle constitue un seul bloc dans la sélection. Ainsi $p$
+et $d$ peuvent différer. Les noms de colonnes doivent être uniques et non vides.
+
+Les colonnes numériques et logiques sont conservées. Les facteurs et
+caractères sont encodés avec la première modalité comme référence. Les noms,
+niveaux et associations variable--colonnes sont mémorisés à l'apprentissage.
+Avec \code{na\_action="omit"}, les lignes incomplètes de $X$ ou $y$ sont
+retirées et \code{rows\_used} conserve leur correspondance ; \code{"fail"}
+interrompt l'apprentissage. Il n'y a pas d'imputation.
+
+Pour $x_i\in\mathbb R^p$, les moyennes de classe $m_k$ et globale $m$
+définissent les matrices de sommes de carrés et produits croisés :
+\begin{align}
+E&=\sum_{k=1}^{K}\sum_{i:y_i=k}(x_i-m_k)(x_i-m_k)^\top,\label{eq:E}\\
+B&=\sum_{k=1}^{K}n_k(m_k-m)(m_k-m)^\top,\qquad T=E+B.\label{eq:B}
+\end{align}
+Le package calcule les sommes groupées par \code{rowsum()} et les produits
+par \code{crossprod()}. Ces matrices suffisent au classement, à la sélection
+et aux axes : il n'est pas nécessaire de réajuster un modèle complet pour
+chaque candidate.
+
+\textbf{Stabilité numérique.} Pour éviter les soustractions de grands
+nombres proches, le code conserve une origine $o=x_1$ et les écarts
+$u_i=x_i-o$. Il calcule les moyennes sur ces écarts, puis utilise
+$z_i=(x_i-o)-\bar u$ lors des projections et prédictions. Reconstruire
+d'abord $m=o+\bar u$ ferait perdre une partie de ce bénéfice.
+Les colonnes constantes sont retirées ; une factorisation QR de la
+corrélation intra-classe détecte les dépendances linéaires. Les colonnes
+écartées sont signalées. Pour les calculs suivants,
+$D=\operatorname{diag}(\sqrt{E_{jj}})$ donne
+$E^*=D^{-1}ED^{-1}$ et $T^*=D^{-1}TD^{-1}$. Cette mise à l'échelle
+préserve les rapports de déterminants et améliore le conditionnement.
+
+\textbf{Pseudo-code 1 -- Apprentissage.}
+\begin{lstlisting}[style=pseudo]
+FIT(X, y, parametres)
+  Verifier types, noms, longueurs, classes et n > K
+  Traiter les lignes incompletes ; conserver rows_used
+  Apprendre le schema ; encoder X en colonnes numeriques
+  Retirer les colonnes constantes
+  Calculer E, B, T, moyennes et effectifs
+  Retirer les dependances via E ; mettre a l'echelle
+  Si selection active : choisir les blocs de variables
+  Estimer les fonctions de classement sur les colonnes retenues
+  Calculer Wilks, contributions, axes, scores et confusion
+  Memoriser schema et resultats ; retourner l'objet R6 ajuste
+\end{lstlisting}
+Cette suppression de colonnes permet de traiter certaines singularités.
+Elle ne constitue pas une régularisation et ne garantit pas la conservation
+de toute l'information discriminante en grande dimension.
+
+\page
+\section{Classement, probabilités et axes canoniques}
+Le chapitre 1 du support \cite{rakoto} guide le calcul des fonctions de
+classement. La covariance commune estimée est $W=E/(n-K)$. Les a priori
+$\pi_k$ sont les proportions $n_k/n$ par défaut ; ils peuvent être égaux
+ou définis par un vecteur positif nommé et normalisé. Le score de classe est
+\begin{equation}
+\delta_k(x)=x^\top a_k+b_k,\quad
+a_k=W^{-1}m_k,\quad
+b_k=-\tfrac12m_k^\top W^{-1}m_k+\log\pi_k.\label{eq:classement}
+\end{equation}
+La classe prédite maximise $\delta_k$. Les colonnes de \code{coefficients}
+contiennent les $a_k$ dans les unités d'origine ; \code{intercept} contient
+les $b_k$. En interne, le calcul centré utilise $x-m$ et $m_k-m$.
+Il donne les mêmes différences de scores, avec moins d'annulation numérique.
+Les résolutions et inverses nécessaires sont obtenus par Cholesky sur $E^*$.
+
+Les probabilités conditionnelles sont normalisées de manière stable :
+\begin{equation}
+P(Y=k\mid x)=\frac{\exp(\delta_k(x)-c)}
+{\sum_{\ell=1}^K\exp(\delta_\ell(x)-c)},\qquad
+c=\max_\ell\delta_\ell(x).\label{eq:softmax}
+\end{equation}
+Ces probabilités reposent sur les hypothèses de l'ADL ; le package n'en
+réalise pas de calibration supplémentaire.
+
+\textbf{Pseudo-code 2 -- Prédiction sur de nouvelles observations.}
+\begin{lstlisting}[style=pseudo]
+PREDIRE(X_nouveau, modele)
+  Exiger un modele ajuste et les colonnes necessaires
+  Encoder avec le schema appris, dans le meme ordre
+  Reperer lignes incompletes, non finies ou modalites inconnues
+  Pour les lignes valides : centrer puis calculer les K scores
+  Soustraire le maximum par ligne ; exponentier et normaliser
+  Retourner la classe de score maximal et/ou la matrice de probabilites
+  Conserver les positions d'origine ; sorties NA pour lignes invalides
+\end{lstlisting}
+Une colonne obligatoire absente provoque une erreur explicite. Une modalité
+inconnue produit un avertissement et une ligne non classée, sans décaler les
+autres prédictions. Un modèle sans variable renvoie les a priori pour chaque
+individu ; sa décision est la classe d'a priori maximal.
+
+\textbf{Axes de représentation.} Les vecteurs propres généralisés vérifient
+$Ba_j=\lambda_jEa_j$. Le code blanchit $E^*$ par Cholesky puis applique
+une décomposition en valeurs singulières aux moyennes de classes centrées,
+pondérées par $\sqrt{n_k}$. Il conserve au plus $r=\min(p,K-1)$ axes,
+normalisés de sorte que $A^\top WA=I_r$. Le signe est fixé par la charge
+de plus grande valeur absolue pour stabiliser l'affichage.
+\[
+ Z=(X-\mathbf1m^\top)A,\qquad
+ c_k=(m_k-m)^\top A,\qquad
+ \rho_j=\sqrt{\frac{\lambda_j}{1+\lambda_j}}.
+\]
+Les valeurs propres décrivent l'inertie \emph{discriminante}, et non la
+variance totale des explicatives. Les axes utilisent les effectifs
+empiriques, même si les a priori de classement sont personnalisés.
+
+\page
+\section{Tests de séparation et contribution des variables}
+\textbf{Lambda globale.} Pour les $p$ colonnes du modèle, la lambda de Wilks
+mesure la part relative de dispersion intra-classe :
+\begin{equation}
+\Lambda=\frac{\det E}{\det T}
+=\prod_{j=1}^{r}(1+\lambda_j)^{-1}.
+\end{equation}
+Une petite valeur traduit une séparation sur les données utilisées.
+Le programme calcule les log-déterminants à partir de Cholesky :
+$\log\det E^*=2\sum_j\log R_{jj}$ si $E^*=R^\top R$.
+Cela limite les débordements et sous-flux numériques.
+
+\textbf{Approximation de Rao.} En notant $h=K-1$ et $N=n-K$, la fonction
+\code{.rao\_F} applique la transformation suivante :
+\begin{align}
+s&=\begin{cases}
+\sqrt{\dfrac{p^2h^2-4}{p^2+h^2-5}},&p^2+h^2>5,\\
+1,&\text{sinon},
+\end{cases}\qquad d_1=ph,\\
+d_2&=s\left[N-\frac{p-h+1}{2}\right]-\frac{ph-2}{2},\\
+F&=(\Lambda^{-1/s}-1)\frac{d_2}{d_1},\qquad
+\mathrm{p\mbox{-}valeur}=P\{F_{d_1,d_2}\geq F\}.\label{eq:rao}
+\end{align}
+Le test global examine l'égalité des moyennes multivariées des classes,
+sous les hypothèses du modèle. Quand $d_2\leq0$, les sorties $F$ et
+p-valeur sont indéfinies (\code{NA}). Le modèle vide a $\Lambda=1$ et
+aucun test global exploitable. Le test global est présenté au chapitre 2,
+section 2.2.2, p.~62--63 du support \cite{rakoto} ; la formule ci-dessus
+correspond au code livré. Le chapitre 4 applique les tests aux comparaisons
+de modèles lors de la sélection.
+
+\textbf{Importance conditionnelle d'un bloc.} Soit $I$ l'ensemble des $m_v$
+colonnes retenues d'une variable $v$. Sa lambda partielle est
+\begin{equation}
+\Lambda_v=\frac{\Lambda_{\mathrm{complet}}}
+{\Lambda_{\mathrm{sans}\ v}}
+=\frac{\det((T^{-1})_{II})}{\det((E^{-1})_{II})}.
+\end{equation}
+Elle mesure l'apport de $v$ \emph{en présence des autres variables}.
+Le test utilise \eqref{eq:rao} avec $p'=m_v$, $h=K-1$ et
+$N'=n-K-(p-m_v)$. Pour une seule colonne :
+\[
+F_v=\frac{n-K-p+1}{K-1}\left(\frac{1}{\Lambda_v}-1\right).
+\]
+Après suppression de colonnes dépendantes, $m_v$ peut être inférieur à
+$L-1$. Les facteurs sont néanmoins sélectionnés et présentés par variable
+initiale, plutôt que par indicatrice isolée. Le test d'apport d'un groupe
+de variables est détaillé au chapitre 2, section 2.4, p.~68--70 du support.
+
+\textbf{Tolérance et lecture.} Pour une colonne $j$,
+$\tau_j=[E_{jj}(E^{-1})_{jj}]^{-1}=1-R_j^2$, où $R_j^2$ est obtenu
+en régressant cette colonne sur les autres, dans la métrique intra-classe.
+Pour un bloc, le package affiche $\min_{j\in I}\tau_j$ : il s'agit d'un
+minimum de tolérances par colonne. Une faible tolérance signale une
+redondance potentielle. Une forte contribution conditionnelle n'établit
+ni une causalité, ni une meilleure performance sur des individus futurs.
+
+\page
+\section{Sélection forward et backward : cheminement du cours}
+Les parcours reprennent les étapes du chapitre 4 et du script
+\code{forward\_lda.r} \cite{rakoto,forwardcours}. Les noms
+\code{curVars}, \code{candidatsVars}, \code{curLambda} et \code{tmpVars}
+facilitent leur rapprochement avec le code pédagogique. Le package y ajoute
+les blocs de facteurs, la validation des données et la journalisation.
+
+Les matrices de sélection sont $W_b=E/n$ et $V_b=T/n$. Pour tout
+sous-ensemble $S$, $\Lambda_S=\det(W_{b,S})/\det(V_{b,S})$ : le facteur
+$1/n$ s'annule. Ces covariances biaisées de sélection ne remplacent pas
+$W=E/(n-K)$ dans les fonctions de classement.
+
+\textbf{Tests à une colonne.} Si le modèle courant possède $q$ colonnes
+encodées, les tests du cours s'écrivent
+\begin{align}
+F_{\text{entrée}}&=\frac{n-K-q}{K-1}
+  \left(\frac{\Lambda_q}{\Lambda_{q+1}}-1\right),
+&\nu_2&=n-K-q,\\
+F_{\text{sortie}}&=\frac{n-K-q+1}{K-1}
+  \left(\frac{\Lambda_{q-1}}{\Lambda_q}-1\right),
+&\nu_2&=n-K-q+1.
+\end{align}
+Dans les deux cas, $\nu_1=K-1$. Avec des facteurs, les tests de blocs
+utilisent Rao et des degrés de liberté adaptés. Les candidates sont alors
+comparées par p-valeur lorsque leurs dimensions diffèrent. Pour les seules
+variables à une colonne, ordonner les $F$ donne le même choix.
+
+\textbf{Pseudo-code 3 -- Forward.}
+\begin{lstlisting}[style=pseudo]
+curVars <- ensemble vide ; curLambda <- 1
+Tant qu'il reste des variables candidates
+  Pour chaque v hors de curVars
+    tmpVars <- curVars + bloc(v)
+    Calculer tmpLambda et le test d'apport de v
+  Choisir la candidate la plus significative
+  Si aucun test valide ou p >= alpha_enter : arreter
+  Ajouter v ; actualiser curLambda ; journaliser l'entree
+Retourner curVars, historique, trace et motif d'arret
+\end{lstlisting}
+
+\textbf{Pseudo-code 4 -- Backward.}
+\begin{lstlisting}[style=pseudo]
+curVars <- toutes les variables ; calculer curLambda
+Tant que curVars n'est pas vide
+  Pour chaque v de curVars
+    tmpVars <- curVars - bloc(v)
+    Calculer tmpLambda et le test conditionnel de v
+  Choisir la variable dont la p-valeur est la plus grande
+  Si aucun test valide ou p <= alpha_stay : arreter
+  Retirer v ; actualiser curLambda ; journaliser la sortie
+Retourner curVars, historique, trace et motif d'arret
+\end{lstlisting}
+L'entrée exige une p-valeur strictement inférieure à $\alpha_{\rm enter}$ ;
+la sortie exige une p-valeur supérieure à $\alpha_{\rm stay}$.
+Aucune variable n'est imposée. Un ensemble final
+vide conduit au modèle fondé uniquement sur les a priori.
+
+\page
+\section{Stepwise, traçabilité et validation croisée}
+\textbf{Stepwise.} Le principe combine une entrée forward et des réexamens
+backward après chaque modification. Il suit la description du support
+(p.~88) ; l'écriture de la boucle et ses protections sont une adaptation
+du projet, le livre ne fournissant pas cette fonction R complète.
+
+\textbf{Pseudo-code 5 -- Stepwise.}
+\begin{lstlisting}[style=pseudo]
+curVars <- ensemble vide ; memoriser le modele initial
+Repeter
+  Tester tous les ajouts et choisir la meilleure candidate
+  Si aucune entree de p < alpha_enter : arreter
+  Ajouter la candidate et journaliser
+  Repeter
+    Recalculer tous les tests de retrait sur le modele courant
+    Si aucune sortie de p > alpha_stay : sortir de cette boucle
+    Retirer la variable la moins significative et journaliser
+  Verifier les modeles deja visites et la limite d'iterations
+  Si cycle ou limite atteinte : avertir et arreter
+Retourner le modele courant et son cheminement
+\end{lstlisting}
+Une variable retirée peut redevenir candidate. Les tests sont recalculés
+après \emph{chaque} retrait. Le garde-fou utilise les ensembles déjà visités
+et une limite d'itérations égale à $\max(100,10d_0)$, où $d_0$ est le
+nombre de variables initialement disponibles.
+
+\textbf{Temps et étapes.} \code{selection\_history} contient les décisions
+acceptées ; \code{selection\_trace} conserve toutes les candidates testées,
+avec leur phase, lambda, $F$ et p-valeur. \code{verbose=TRUE} affiche les
+tableaux de candidates et les entrées/sorties, comme dans le tutoriel.
+Les champs \code{elapsed} sont des temps écoulés \emph{cumulés} depuis le
+début de la sélection. \code{selection\_elapsed} mesure sa durée totale,
+sans englober la préparation ni l'ajustement final. Pour mesurer l'appel
+complet, on utilise \code{system.time(m\$fit(X,y))}.
+
+\textbf{Pseudo-code 6 -- Validation croisée stratifiée.}
+\begin{lstlisting}[style=pseudo]
+CV(X, y, V, graine)
+  Conserver les observations completes et leurs indices d'origine
+  Limiter V a l'effectif de la plus petite classe
+  Repartir chaque classe aleatoirement entre les V plis
+  Pour chaque pli f
+    Creer un nouvel objet avec les memes parametres
+    Apprendre schema, selection et modele sur les autres plis
+    Predire le pli f ; remettre les predictions dans l'ordre
+  Agreger confusion, metriques, couverture et cas non classes
+\end{lstlisting}
+L'encodage et la sélection sont appris à l'intérieur de chaque pli.
+L'exactitude croisée évalue donc toute la procédure, sans sélectionner une
+première fois sur l'ensemble des données. Avec $C$ bonnes prédictions,
+$n_c$ cas classés et $n$ cas complets :
+\[
+ \mathrm{accuracy}_{CV}=\frac{C}{n},\qquad
+ \mathrm{coverage}=\frac{n_c}{n},\qquad
+ \mathrm{accuracy\_classified}=\frac{C}{n_c}.
+\]
+Une prédiction \code{NA} compte comme une erreur dans \code{accuracy}.
+La matrice de confusion ne contient que les cas classés ; sa somme doit
+donc être lue avec la couverture. Une graine rend le partage reproductible.
+
+\page
+\section{Objets produits et exploitation des sorties}
+Les propriétés suivantes sont publiques après \code{fit}. Dans les dimensions,
+$n$ est l'effectif utilisé, $K$ le nombre de classes, $p$ le nombre de
+colonnes retenues et $r\leq\min(p,K-1)$ le nombre d'axes.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}p{5.45cm}>{\raggedright\arraybackslash}p{2.0cm}Y@{}}\toprule
+\textbf{Propriété} & \textbf{Type / taille} & \textbf{Contenu et usage}\\\midrule
+\code{classes}, \code{priors}, \code{class\_counts} & vecteurs $K$ & Ordre commun des classes, a priori et effectifs.\\
+\code{means} & matrice $K\times p$ & Moyennes conditionnelles dans les unités d'origine.\\
+\code{coefficients}, \code{intercept} & $p\times K$, $K$ & Fonctions de classement \eqref{eq:classement}.\\
+\code{variables}, \code{features} & caractères & Variables initiales et colonnes encodées retenues.\\
+\code{dropped} & caractères & Colonnes constantes ou dépendantes écartées.\\
+\code{n\_obs}, \code{rows\_used} & entier, indices & Effectif réellement utilisé et suivi des lignes.\\
+\code{wilks}, \code{wilks\_test} & scalaire, vecteur & Lambda, $F$, degrés de liberté et p-valeur.\\
+\code{var\_importance} & tableau par variable & Nombre de colonnes, lambda partielle, $F$, degrés de liberté, p-valeur, tolérance.\\
+\code{axes} & matrice $p\times r$ & Coefficients de projection $A$.\\
+\code{eigenvalues}, \code{canonical\_cor} & vecteurs $r$ & Valeurs propres et corrélations canoniques.\\
+\code{scores}, \code{centroids} & $n\times r$, $K\times r$ & Coordonnées des individus et classes.\\
+\code{confusion}, \code{accuracy} & $K\times K$, scalaire & Résubstitution : lignes observées, colonnes prédites ; exactitude d'apprentissage.\\
+\bottomrule\end{tabularx}\end{center}
+
+\textbf{Sélection.} \code{selection\_history} est un tableau de
+\code{step}, \code{action}, \code{variable}, \code{F}, \code{p\_value},
+\code{wilks}, \code{elapsed}. \code{selection\_trace} contient
+\code{iteration}, \code{phase}, \code{action}, \code{variable},
+\code{partial\_wilks}, \code{wilks}, \code{F}, \code{p\_value},
+\code{elapsed}. Le motif d'arrêt est dans \code{selection\_stop\_reason} ;
+la durée est dans \code{selection\_elapsed}. Sans sélection, les tables
+de cheminement ne sont pas renseignées.
+
+\textbf{Évaluation.} \code{class\_metrics()} retourne, par classe,
+effectifs, précision, rappel et F1. Avec $TP_k$
+vrais positifs, $n_k$ observations et $\widehat n_k$ prédictions de classe $k$ :
+\[
+ \mathrm{rappel}_k=\frac{TP_k}{n_k},\qquad
+ \text{précision}_k=\frac{TP_k}{\widehat n_k},\qquad
+ F1_k=\frac{2TP_k}{n_k+\widehat n_k}.
+\]
+La précision est indéfinie si la classe n'est jamais prédite. Le F1 vaut
+zéro pour une classe présente mais entièrement manquée.
+
+{\small\raggedright\code{cv\_results} est une liste : \code{accuracy}, \code{error\_rate},
+\code{confusion}, \code{per\_class}, \code{folds}, \code{n},
+\code{classified}, \code{n\_unclassified}, \code{coverage},
+\code{accuracy\_classified}, \code{predictions}, \code{fold\_id},
+\code{rows\_used}, \code{unclassified\_by\_class}.\par}
+Ces éléments permettent
+de vérifier simultanément la performance et le nombre de cas effectivement traités.
+
+La liste retournée par \code{summary()} organise aussi ces résultats :
+son élément \code{coefficients} ajoute la ligne des constantes, et son
+élément \code{axes} décrit les axes. Celui-ci se distingue de la propriété
+\code{\$axes}, qui contient les coefficients de projection.
+
+\textbf{Nouvelles observations.} Pour $n_{\rm new}$ lignes,
+\code{predict()} retourne un facteur de longueur $n_{\rm new}$,
+\code{predict\_proba()} une matrice $n_{\rm new}\times K$, et
+\code{transform()} une matrice $n_{\rm new}\times r$. Un modèle vide
+possède des coefficients $0\times K$, aucun axe et des constantes
+$\log\pi_k$ ; il reste utilisable pour la prédiction.
+
+\page
+\section{Reproduction des exemples de l'enseignant}
+\textbf{Jeux disponibles et provenance.} \code{ldapkg\_example()} charge
+cinq jeux inclus avec le package.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lrrrY@{}}\toprule
+\textbf{Jeu} & $n_0$ & \textbf{Expl.} & $K$ & \textbf{Origine et intérêt}\\\midrule
+\code{eaux\_de\_vie} & 52 & 8 & 3 & DATA 2 / TRAIN du cours ; sélection et axes.\\
+\code{breast\_forward} & 400 & 9 & 2 & Feuille BREAST de l'archive forward fournie.\\
+\code{wine} & 178 & 13 & 3 & UCI, via scikit-learn ; données numériques \cite{wine}.\\
+\code{breast\_cancer} & 569 & 30 & 2 & UCI Wisconsin Diagnostic, via scikit-learn \cite{wdbc}.\\
+\code{customers} & 1\,500 & 8 & 2 & Simulation ; facteurs et 15 valeurs manquantes.\\
+\bottomrule\end{tabularx}\end{center}
+Les deux jeux \code{breast\_forward} et \code{breast\_cancer} sont
+distincts. \code{data-raw/} documente la génération des exemples ;
+\code{tutorial/cheminement\_cours.R} reprend les étapes pédagogiques.
+Sur \code{customers}, 1\,485 lignes sont utilisées après omission ; le
+stepwise retient quatre variables correspondant à six colonnes encodées,
+dont deux blocs catégoriels. Ce cas vérifie la distinction entre $d$ et $p$.
+
+\textbf{DATA 1 : vérifier les coefficients.} Sur les 11 observations et
+deux explicatives du chapitre 1, les coefficients recalculés sont :
+\begin{center}\small
+\input{results/coefficients_data1.tex}
+\end{center}
+Ces valeurs reproduisent les fonctions de classement du support, à
+l'arrondi près. Elles vérifient notamment le diviseur $n-K$ et l'emploi
+des a priori empiriques.
+
+\textbf{DATA 2 : suivre les entrées.} Sur les 52 eaux-de-vie,
+\code{forward} avec \code{alpha\_enter=0.01} donne :
+\begin{center}\small
+\input{results/historique_forward.tex}
+\end{center}
+À l'itération suivante, la meilleure candidate, ACAL, a une p-valeur
+d'environ $0{,}0327$ : elle dépasse $0{,}01$, d'où l'arrêt.
+La sélection retient \{MEOH, BU1, MEPR\}, conformément au chapitre 4.
+Le parcours \code{backward} au seuil de 1\,\% retire successivement
+\{ISOP, ACET, ACAL\} et conserve \{MEOH, BU1, BU2, MEPR, PRO1\}.
+Les deux directions n'aboutissent donc pas nécessairement au même modèle.
+
+\textbf{BREAST : retrouver le tutoriel forward.} Avec
+\code{alpha\_enter=0.001}, l'ordre obtenu est
+\{ucellsize, bnuclei, clump, normnucl\}.
+La cinquième candidate a une p-valeur d'environ $0{,}00379$, supérieure
+au seuil $0{,}001$. Les noms et l'ordre de ces quatre variables reproduisent
+le script fourni. Les tests et le script de reproduction vérifient
+explicitement ces séquences, au-delà d'une seule comparaison visuelle.
+
+\textbf{Apport propre du projet.} Le package conserve le calcul pédagogique
+des lambdas candidates ; il encapsule ce calcul dans R6 et y ajoute
+l'encodage par blocs, les protections numériques, les traces, la validation
+croisée et l'interface Shiny. Ces ajouts sont distingués du travail source
+de l'enseignant \cite{forwardcours}.
+
+\page
+\section{Résultats : simplification et qualité prédictive}
+Le protocole compare quatre procédures sur DATA 2 : modèle complet,
+forward à 1\,\%, backward à 1\,\% et stepwise avec entrée à 1\,\% et
+maintien à 5\,\%. Les a priori sont empiriques. La validation croisée utilise
+cinq plis stratifiés et la graine 2026 ; la sélection est refaite dans chaque
+apprentissage. Tous les cas sont classés : la couverture vaut 100\,\%.
+\begin{center}\small
+\input{results/comparaison_modeles.tex}
+\end{center}
+\source{calculs du package 0.2.0 ; \code{results/comparaison\_modeles.csv}.}
+
+Le modèle complet classe correctement 49/52 individus à l'apprentissage
+et 47/52 en validation croisée. Forward et stepwise ne conservent que trois
+variables, mais n'obtiennent que 37/52 bonnes prédictions croisées.
+Backward conserve cinq variables et atteint 44/52. Sur ce partage précis,
+la simplification ne procure donc pas de gain prédictif. Les tests de Wilks
+optimisent un critère de séparation ; ils ne minimisent pas directement
+l'erreur de classement sur des données nouvelles.
+
+\begin{center}
+\includegraphics[width=.82\linewidth]{figures/axes_data2.pdf}
+\par\small\textbf{Figure 1.} Projection du modèle complet ; les losanges sont
+les centroïdes des classes.
+\end{center}
+Les deux axes décrivent la séparation entre KIRSCH, MIRAB et POIRE.
+Leurs pourcentages portent sur l'inertie discriminante. La projection est
+descriptive, calculée sur les mêmes individus que l'apprentissage.
+Avec seulement 52 observations et un seul partage en plis, les différences
+mesurées restent dépendantes de l'échantillon ; elles ne suffisent pas à
+conclure à une supériorité générale d'une méthode de sélection.
+
+\page
+\section{Application Shiny et déploiement du modèle}
+\textbf{Parcours utilisateur.} L'application incluse se lance avec
+\code{run\_app()} et utilise \code{shiny::runApp()} \cite{shiny}.
+\begin{enumerate}[leftmargin=1.5em,itemsep=3pt,topsep=4pt]
+\item \textbf{Importer.} Choisir un exemple ou un fichier CSV, TXT, TSV,
+XLS ou XLSX. L'import accepte la tabulation et les séparateurs usuels ;
+le séparateur et le caractère décimal peuvent être réglés. Excel nécessite
+readxl et lit la première feuille.
+\item \textbf{Définir les rôles.} Choisir une cible, les explicatives et les
+illustratives. Une illustrative est exclue des explicatives par l'interface
+et par le serveur pour éviter sa participation involontaire au modèle.
+\item \textbf{Paramétrer et calculer.} Choisir les a priori empiriques ou
+égaux, la sélection, les seuils, la fraction test, les plis de validation
+croisée et la graine. Le vecteur d'a priori personnalisé reste disponible
+dans l'API R. Déclencher l'apprentissage.
+\item \textbf{Lire les sorties.} Examiner les coefficients et constantes,
+les contributions et tolérances, le cheminement de sélection, les axes,
+les confusions et les performances par classe.
+\item \textbf{Déployer.} Saisir un individu dans le formulaire, ou charger
+un fichier d'observations supplémentaires ; obtenir les classes et
+probabilités puis télécharger les résultats en CSV.
+\end{enumerate}
+
+\textbf{Mise en valeur des résultats.} Les onglets séparent les données,
+le modèle, les coefficients, les variables, les axes, les performances,
+les illustratives et le déploiement. Les indicateurs affichent notamment
+l'exactitude d'apprentissage, les résultats test/croisés, la couverture et
+le temps de sélection. Les tableaux permettent de retrouver les chiffres
+des graphiques et d'expliquer une décision.
+
+\textbf{Illustratives.} Pour une variable numérique, l'application fournit
+ses corrélations avec les axes et une représentation sur les deux premiers
+axes. Pour une variable catégorielle, elle calcule les centroïdes de ses
+modalités. Ces analyses sont réalisées après l'ajustement et n'influencent
+ni la sélection ni les coefficients. Sans axe disponible, l'interface
+explique que la représentation n'est pas définie.
+
+\textbf{Évaluation test.} Le partage apprentissage/test est effectué avant
+l'ajustement. L'exactitude test affichée est calculée sur les observations
+effectivement classées ; la couverture est affichée séparément. Elle n'a
+donc pas exactement le même dénominateur que \code{cv\_results\$accuracy},
+qui pénalise les cas non classés. Les matrices de confusion se lisent avec
+ces effectifs. Un fichier supplémentaire sans vraie classe permet de
+produire des prédictions, mais pas de calculer une exactitude.
+
+\textbf{Cohérence de l'état.} Changer le fichier d'apprentissage invalide
+l'ancien modèle et les prédictions individuelles. Réajuster le modèle
+efface les prédictions antérieures. Les choix d'illustratives sont ceux
+mémorisés lors du calcul. Les messages signalent notamment les formats
+inexploitables, colonnes manquantes et modalités inconnues.
+
+\textbf{Utilisation minimale dans RStudio.}
+\begin{lstlisting}[style=rcode]
+install.packages("ldapkg_0.2.0.tar.gz", repos = NULL, type = "source")
+# Installer auparavant R6 ; pour l'application : shiny et DT.
+library(ldapkg)
+run_app()
+# Alternative depuis les sources du projet :
+# pkgload::load_all(".") ; run_app()
+\end{lstlisting}
+
+\page
+\section{Vérification, reproductibilité et limites}
+\textbf{Validation numérique et fonctionnelle.} Les tests utilisent
+\code{MASS::lda} comme référence, avec l'option \code{method="moment"}.
+Ils comparent les probabilités et les axes dans des configurations
+comparables \cite{mass}. La lambda est confrontée à
+\code{stats::manova}. Les cas couverts incluent facteurs, valeurs manquantes,
+colonnes redondantes, changement d'échelle, translation importante,
+sélection vide, niveaux inconnus, validation croisée et état réactif Shiny.
+Les exemples du cours vérifient coefficients et ordres de sélection.
+
+Le contrôle local de l'archive 0.2.0 du 26 novembre 2026 sous Windows,
+R 4.6.1, donne \textbf{\code{R CMD check : Status: OK}}.
+La suite \code{testthat} totalise 295 assertions réussies, aucun échec et
+aucun test ignoré ; elle émet un avertissement d'environnement, car Shiny
+a été construit sous R 4.6.2. Ce résultat distingue le statut du contrôle
+du détail des messages de test. Un workflow de contrôle Linux/Windows/macOS
+est configuré dans \code{.github/workflows/} ; son exécution sur GitHub
+n'est pas établie par ce contrôle local.
+
+\textbf{Coût de calcul.} Pour $p_0$ colonnes encodées avant sélection,
+la formation des statistiques coûte environ $O(np_0^2)$ et les
+factorisations $O(p_0^3)$ ; les matrices occupent $O(np_0+p_0^2)$.
+La sélection réutilise les matrices, mais teste de nombreuses
+sous-matrices : un parcours complet peut atteindre $O(d_0^2)$ évaluations
+de candidates. Les boucles stepwise peuvent en demander davantage.
+La validation croisée multiplie le travail d'apprentissage par le nombre
+de plis. Le chronométrage ci-dessous concerne \code{fit} complet, sans
+sélection, avec $K=3$ classes simulées, après un échauffement :
+\begin{center}\small
+\input{results/benchmark.tex}
+\end{center}
+\source{médiane de trois exécutions, R 4.6.1, Windows x86\_64 ;
+\code{results/benchmark.csv}.}
+Ces temps décrivent la machine utilisée, sans comparaison de vitesse avec
+un autre package. La préparation, les axes et les diagnostics sont inclus.
+
+\textbf{Reproduire le rapport.} Depuis la racine du projet, avec R6 et
+pkgload disponibles :
+\begin{lstlisting}[style=rcode]
+source("report/compute_results.R")
+# Recalcule les CSV, tableaux LaTeX et figures dans report/.
+# Depuis un terminal place dans report/ :
+# pdflatex -interaction=nonstopmode -halt-on-error report.tex
+# Executer pdflatex deux fois pour actualiser le sommaire.
+# Verification du package, separee de la compilation du rapport :
+# devtools::test() ; devtools::check()
+\end{lstlisting}
+Le script fixe les graines et conserve \code{sessionInfo.txt} ainsi que le
+protocole dans \code{report/results/}. Les aides et le tutoriel anglais
+complètent le rapport. L'installation locale par archive est la procédure
+validée ici ; les fonctionnalités décrites sont celles du code 0.2.0.
+
+\textbf{Limites et prolongements.} L'ADL peut être inadaptée à des covariances
+très différentes, à une séparation non linéaire ou à de fortes valeurs
+atypiques. L'omission des données manquantes peut réduire l'effectif et
+introduire un biais. Les p-valeurs successives de sélection ne corrigent
+pas la multiplicité et ne constituent pas une preuve confirmatoire après
+sélection. Les indicatrices de facteurs ne suivent pas une loi gaussienne :
+leur emploi est une extension pratique du calcul linéaire.
+Une covariance régularisée, des validations répétées, la
+calibration et des courbes ROC seraient des extensions ; elles ne sont
+pas implémentées dans cette version. Les calculs ne sont pas parallélisés.
+\label{fin-corps}
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{Bibliographie}
+\begin{thebibliography}{9}
+\setlength{\itemsep}{8pt}
+\bibitem{rakoto}
+Rakotomalala, R. (2020). \emph{Pratique de l'Analyse Discriminante Linéaire :
+Analyse Discriminante Prédictive}, version 1.0, Université Lumière Lyon 2.
+Chapitre 1, p.~27--38 : fonctions de classement et probabilités ;
+chapitre 2, p.~62--63 et 68--70 : test global et apport d'un bloc ;
+chapitre 4, p.~88--103 : sélection forward, backward et stepwise.
+Support fourni avec le projet et disponible à l'adresse :
+\url{https://eric.univ-lyon2.fr/ricco/cours/cours/Pratique_Analyse_Discriminante_Lineaire.pdf}.
+
+\bibitem{forwardcours}
+Rakotomalala, R. (sans date). \emph{Implémentation de la sélection forward
+pour l'analyse discriminante linéaire}. Supports pédagogiques fournis :
+\code{forward\_lda.r}, \code{Algorithme\_Forward\_ADL.pdf} et
+\code{data\_lda\_forward.xlsx}, dans l'archive
+\code{lda\_forward\_selection(1).zip} transmise avec le projet.
+Référence locale consultable dans les pièces fournies par l'enseignant ;
+aucune adresse publique vérifiée n'est attribuée à cette archive.
+Le script du package est une adaptation explicitée dans le rapport.
+
+\bibitem{mass}
+Venables, W. N. et Ripley, B. D. \emph{MASS : Linear Discriminant Analysis},
+documentation officielle de \code{lda}. Référence des estimateurs
+\code{method="moment"}, des a priori et des sorties utilisées dans les
+comparaisons. Voir également les mêmes auteurs (2002),
+\emph{Modern Applied Statistics with S}, 4\textsuperscript{e} édition,
+Springer, cité par cette documentation.
+\url{https://stat.ethz.ch/R-manual/R-devel/library/MASS/html/lda.html}.
+
+\bibitem{r6}
+Chang, W. \emph{R6 : Introduction}, documentation officielle du package R6.
+Classes, méthodes publiques et privées, sémantique par référence.
+\url{https://r6.r-lib.org/articles/Introduction.html}.
+
+\bibitem{shiny}
+Posit. \emph{Shiny for R : Run Shiny Application (runApp)}, documentation
+officielle. Lancement d'une application et structure du dossier \code{app.R}.
+\url{https://shiny.posit.co/r/reference/shiny/latest/runapp.html}.
+
+\bibitem{wine}
+UCI Machine Learning Repository. \emph{Wine} (dépôt de 1991).
+178 observations, 13 explicatives et trois classes.
+\url{https://archive.ics.uci.edu/dataset/109/wine}.
+
+\bibitem{wdbc}
+UCI Machine Learning Repository. \emph{Breast Cancer Wisconsin (Diagnostic)}
+(dépôt de 1995). 569 observations, 30 explicatives et deux classes.
+\url{https://archive.ics.uci.edu/dataset/17/breast+cancer+wisconsin+diagnostic}.
+\end{thebibliography}
+\vspace{2pt}
+{\footnotesize Adresses publiques vérifiées le 28 novembre 2026. Les références
+du cours identifient les passages et fichiers effectivement utilisés ;
+les documentations officielles précisent les composants logiciels de comparaison
+et d'interface. Les résultats et mesures du rapport sont calculés localement.}
+\end{document}

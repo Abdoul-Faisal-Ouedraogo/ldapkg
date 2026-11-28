@@ -1,0 +1,23 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+*.Rcheck/
+*.tar.gz
+.DS_Store
+tutorial/*_cache/
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+.Renviron
+/ldapkg_*/
+/ldapkg_*.gz
+/readme1.md
+/Sujet Projet SISE*.pdf
+/report/report_initial.*
+/tutorial/tanagra/data/data_lda_forward.xlsx
+!/delivery/ldapkg_*.tar.gz

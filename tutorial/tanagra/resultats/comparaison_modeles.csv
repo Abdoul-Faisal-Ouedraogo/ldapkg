@@ -1,0 +1,3 @@
+"modele","nb_variables_modele_final","accuracy_apprentissage","accuracy_cv_5_plis","n_cv","taux_erreur_cv"
+"complet",8,0.942307692307692,0.903846153846154,52,0.0961538461538461
+"forward_0.01",3,0.865384615384615,0.711538461538462,52,0.288461538461538

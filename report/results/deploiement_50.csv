@@ -1,0 +1,13 @@
+"modele","classe","effectif_predit"
+"complet","KIRSCH",15
+"complet","MIRAB",19
+"complet","POIRE",16
+"forward","KIRSCH",16
+"forward","MIRAB",20
+"forward","POIRE",14
+"backward","KIRSCH",15
+"backward","MIRAB",19
+"backward","POIRE",16
+"stepwise","KIRSCH",16
+"stepwise","MIRAB",20
+"stepwise","POIRE",14

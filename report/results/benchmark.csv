@@ -1,0 +1,4 @@
+"n","p","K","repetitions","secondes_mediane","secondes_min","secondes_max","R","plateforme","horloge","graine"
+1000,10,3,3,0.00434207916259766,0.00248885154724121,0.00472593307495117,"4.6.1","x86_64-w64-mingw32","Sys.time; difftime (seconds)",2010
+10000,10,3,3,0.0090939998626709,0.00811195373535156,0.0178759098052979,"4.6.1","x86_64-w64-mingw32","Sys.time; difftime (seconds)",11010
+50000,20,3,3,0.0922489166259766,0.0900650024414062,0.0942130088806152,"4.6.1","x86_64-w64-mingw32","Sys.time; difftime (seconds)",51020

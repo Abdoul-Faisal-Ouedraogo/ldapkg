@@ -1,0 +1,21 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.github$
+^data-raw$
+^tutorial$
+^report$
+^README\.Rmd$
+^readme1\.md$
+^\.gitignore$
+^.*\.zip$
+^.*\.tar\.gz$
+^Sujet Projet SISE.*\.pdf$
+^\.git$
+^\.RData$
+^\.Rhistory$
+^\.Ruserdata$
+^\.Renviron$
+^delivery$
+^tools$
+^ldapkg_[0-9].*$
+^.*\.Rcheck$
